@@ -143,7 +143,7 @@
     return {
       v: VERSION, created: Date.now(), updated: Date.now(),
       player: p,
-      day: 1, minute: H(9), loc: "home",
+      day: 1, minute: H(9), loc: "home", pos: { room: "home", x: 6, y: 5 },
       needs: { energy: 90, hunger: 70, fun: 80, social: 70, inspiration: 75, hygiene: 85 },
       xp: { drawing: 0, acting: 0, writing: 0, lore: 0, driving: 0 },
       money: 40, grades: 85,
@@ -261,6 +261,7 @@
       mins = H(24) - S.minute + (tomorrowWeekday ? H(6, 45) : H(9));
     }
     advance(mins, true);
+    S.loc = "home"; S.pos = { room: "home", x: 3, y: 2 }; P = null;
     if (owns("lights")) { need("fun", 10); need("inspiration", 10); }
     const m = pick(MORNING);
     log(`Woke up. ${m}`);
@@ -505,6 +506,361 @@
     render();
   }
 
+  // ---------------------------------------------------------------- world (walkable top-down 2D)
+  const TILE = 48;
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  const NPC_LOOKS = {
+    mom: { skin: "#f8cfae", hair: "#8a5a33", hairStyle: "bob", outfit: "hoodie", outfitColor: "#ff8fa3", traits: [] },
+    priya: { skin: "#c98e62", hair: "#1f1a17", hairStyle: "long", outfit: "blacks", outfitColor: "#2a2140", traits: [] },
+    theo: { skin: "#e8b48f", hair: "#b5482b", hairStyle: "pixie", outfit: "hoodie", outfitColor: "#35c46a", traits: [] },
+    jas: { skin: "#6b4128", hair: "#1f1a17", hairStyle: "curly", outfit: "overalls", outfitColor: "#ffd166", traits: [] },
+    fan1: { skin: "#ffe0c7", hair: "#8e6bd6", hairStyle: "pony", outfit: "tee", outfitColor: "#ff6f61", traits: [] },
+    fan2: { skin: "#9a6340", hair: "#4a2f1f", hairStyle: "bun", outfit: "hoodie", outfitColor: "#3a6df0", traits: [] },
+  };
+  const toTown = (x, y) => [{ x: 6, y: 9, to: "town", at: [x, y] }];
+  const ROOMS = {
+    home: { name: "Home", em: "🏡", w: 14, h: 10, walls: true, floor: "#f3ecff", floor2: "#ece2fb", wall: "#8f74ff",
+      hint: "Your room! Walk to your desk, bed, laptop or comic shelf.", exits: toTown(2, 5),
+      objs: [
+        { id: "bed", x: 1, y: 1, w: 2, h: 3, em: "🛏️", label: "Bed", color: "#d9c8ff", acts: ["sleep", "nap"] },
+        { id: "desk", x: 4, y: 1, w: 3, h: 1, em: "✏️", label: "Desk", color: "#ffdcb0", acts: ["sketch", "journal", "homework", "hero", "script", "pages"] },
+        { id: "laptop", x: 8, y: 1, w: 2, h: 1, em: "💻", label: "Laptop", color: "#d4eaff", acts: ["drivered", "handbook", "text", "shop"] },
+        { id: "shelf", x: 11, y: 1, w: 2, h: 1, em: "📚", label: "Comic shelf", color: "#ffd0e3", acts: ["comics"] },
+        { id: "mirror", x: 12, y: 4, w: 1, h: 1, em: "🪞", label: "Mirror", color: "#e3f6ff", acts: ["lines"] },
+        { id: "shower", x: 12, y: 7, w: 1, h: 1, em: "🚿", label: "Shower", color: "#d8efff", acts: ["shower"] },
+        { id: "fridge", x: 1, y: 7, w: 1, h: 1, em: "🧊", label: "Fridge", color: "#eef2f7", acts: ["breakfast", "snack"] },
+        { id: "table", x: 3, y: 6, w: 2, h: 2, em: "🍝", label: "Kitchen table", color: "#f7d6b0", acts: ["dinner"] },
+        { id: "mom", npc: "mom", x: 7, y: 7, label: "Mom", acts: ["drive", "babysit", "dinner"] },
+      ] },
+    town: { name: "Willow Bay", em: "🗺️", w: 18, h: 14, walls: false, outdoor: true, floor: "#bfe8b4", floor2: "#b5e2aa", path: "#f1e4c8",
+      hint: "Walk to a doormat to go inside.",
+      paths: (() => { const p = []; for (let x = 0; x < 18; x++) p.push([x, 5], [x, 6], [x, 12]); for (let y = 7; y < 12; y++) p.push([6, y], [11, y]); return p; })(),
+      exits: [
+        { x: 2, y: 4, to: "home", at: [6, 8] }, { x: 9, y: 4, to: "school", at: [6, 8] }, { x: 14, y: 4, to: "playhouse", at: [6, 8] },
+        { x: 3, y: 11, to: "main", at: [6, 8] }, { x: 8, y: 11, to: "park", at: [6, 8] }, { x: 13, y: 11, to: "dmv", at: [6, 8] }, { x: 16, y: 11, to: "con", at: [6, 8] },
+      ],
+      objs: [
+        { id: "b-home", building: "home", x: 1, y: 1, w: 4, h: 3, em: "🏡", label: "Home", color: "#a98bff" },
+        { id: "b-school", building: "school", x: 7, y: 1, w: 5, h: 3, em: "🏫", label: "Willow Bay High", color: "#4cc3b4" },
+        { id: "b-play", building: "playhouse", x: 13, y: 1, w: 4, h: 3, em: "🎭", label: "Playhouse", color: "#ef5a8c" },
+        { id: "b-main", building: "main", x: 1, y: 8, w: 5, h: 3, em: "☕", label: "Main Street", color: "#ff8f79" },
+        { id: "b-park", building: "park", x: 7, y: 8, w: 4, h: 3, em: "🌳", label: "Park & Library", color: "#4fbf72" },
+        { id: "b-dmv", building: "dmv", x: 12, y: 8, w: 3, h: 3, em: "🪪", label: "License Office", color: "#5f8cf5" },
+        { id: "b-con", building: "con", x: 15, y: 8, w: 3, h: 3, em: "🎪", label: "Comic Con", color: "#6a55bd" },
+        { id: "t1", x: 5, y: 2, em: "🌳", deco: true }, { id: "t2", x: 12, y: 2, em: "🌳", deco: true }, { id: "t3", x: 17, y: 2, em: "🌴", deco: true },
+        { id: "t4", x: 0, y: 13, em: "🌴", deco: true }, { id: "t5", x: 9, y: 13, em: "🌳", deco: true }, { id: "t6", x: 17, y: 13, em: "🌳", deco: true },
+        { id: "f1", x: 4, y: 7, em: "🌷", deco: true, walk: true }, { id: "f2", x: 15, y: 7, em: "🌼", deco: true, walk: true },
+      ] },
+    school: { name: "Willow Bay High", em: "🏫", w: 14, h: 10, walls: true, floor: "#eaf7f5", floor2: "#e0f2ef", wall: "#4cc3b4",
+      hint: "Classes 8–3 on weekdays. Clubs meet after school.", exits: toTown(9, 5),
+      objs: [
+        { id: "classroom", x: 1, y: 1, w: 4, h: 2, em: "📚", label: "Classroom", color: "#d4eaff", acts: ["class"] },
+        { id: "lockers", x: 6, y: 1, w: 1, h: 1, em: "🗄️", deco: true, color: "#c9d6e3" },
+        { id: "stage", x: 8, y: 1, w: 5, h: 2, em: "🎭", label: "Drama room", color: "#ffd0e3", acts: ["drama"] },
+        { id: "priya", npc: "priya", x: 10, y: 4, label: "Priya", acts: ["drama"] },
+        { id: "arttable", x: 2, y: 5, w: 3, h: 2, em: "🎨", label: "Art room", color: "#ffe9b0", acts: ["art"] },
+        { id: "jas", npc: "jas", x: 5, y: 6, label: "Jas", acts: ["art"] },
+      ] },
+    main: { name: "Main Street", em: "☕", w: 14, h: 10, walls: true, floor: "#fbefe1", floor2: "#f6e6d4", wall: "#ff8f79",
+      hint: "Panel & Page Comics, Bean There Café, and Copy & Print.", exits: toTown(3, 12),
+      objs: [
+        { id: "comics", x: 1, y: 1, w: 3, h: 1, em: "🦸", label: "Panel & Page Comics", color: "#d4eaff", acts: ["buycomic", "theo"] },
+        { id: "theo", npc: "theo", x: 4, y: 2, label: "Theo", acts: ["theo", "buycomic"] },
+        { id: "cafe", x: 6, y: 1, w: 3, h: 1, em: "🥪", label: "Bean There Café", color: "#ffdcb0", acts: ["cafe", "cafewrite"] },
+        { id: "cafetable", x: 6, y: 4, w: 2, h: 1, em: "☕", label: "Café table", color: "#f3d2b5", acts: ["cafewrite", "cafe"] },
+        { id: "print", x: 10, y: 1, w: 3, h: 1, em: "🖨️", label: "Copy & Print", color: "#e6e6ef", acts: ["print"] },
+        { id: "board", x: 11, y: 5, w: 2, h: 1, em: "🖼️", label: "Commission board", color: "#ffe9b0", acts: ["commission"] },
+      ] },
+    park: { name: "Park & Library", em: "🌳", w: 14, h: 10, walls: false, outdoor: true, floor: "#c4ecbb", floor2: "#b9e6af",
+      hint: "Fresh air, big trees, and a quiet library.", exits: [{ x: 6, y: 9, to: "town", at: [8, 12] }],
+      objs: [
+        { id: "library", x: 10, y: 1, w: 3, h: 2, em: "📖", label: "Library", color: "#f4d9a8", acts: ["library"] },
+        { id: "bench", x: 2, y: 2, w: 2, h: 1, em: "✏️", label: "Sketching bench", color: "#d9b38c", acts: ["sketchout"] },
+        { id: "picnic", x: 6, y: 3, w: 3, h: 2, em: "🧺", label: "Picnic blanket", color: "#ff9fb2", acts: ["hangout"] },
+        { id: "p-priya", npc: "priya", x: 5, y: 4, label: "Priya", acts: ["hangout"] },
+        { id: "p-jas", npc: "jas", x: 9, y: 3, label: "Jas", acts: ["hangout"] },
+        { id: "trail", x: 2, y: 7, em: "🚶‍♀️", label: "Walking trail", color: "#e8dcc0", acts: ["walk"] },
+        { id: "pond", x: 10, y: 6, w: 2, h: 2, em: "🦆", deco: true, color: "#9fd3ff" },
+        { id: "pt1", x: 0, y: 0, em: "🌳", deco: true }, { id: "pt2", x: 13, y: 0, em: "🌳", deco: true }, { id: "pt3", x: 0, y: 9, em: "🌲", deco: true }, { id: "pt4", x: 13, y: 9, em: "🌲", deco: true },
+      ] },
+    playhouse: { name: "Lantern Playhouse", em: "🎭", w: 14, h: 10, walls: true, floor: "#4a3560", floor2: "#433057", wall: "#ef5a8c", dark: true,
+      hint: `Now casting: ${MUSICAL}`, exits: toTown(14, 5),
+      objs: [
+        { id: "stage", x: 2, y: 1, w: 10, h: 2, em: "🌟", label: "The stage", color: "#b8743f", acts: ["rehearse", "perform"] },
+        { id: "audition", x: 5, y: 5, w: 3, h: 1, em: "🎤", label: "Audition table", color: "#e9dcff", acts: ["audition"] },
+        { id: "ph-priya", npc: "priya", x: 10, y: 4, label: "Priya", acts: ["rehearse"] },
+        { id: "seats1", x: 1, y: 7, w: 3, h: 1, em: "💺", deco: true, color: "#c2185b" }, { id: "seats2", x: 10, y: 7, w: 3, h: 1, em: "💺", deco: true, color: "#c2185b" },
+      ] },
+    dmv: { name: "License Office", em: "🪪", w: 14, h: 10, walls: true, floor: "#eef1f6", floor2: "#e6eaf1", wall: "#5f8cf5",
+      hint: "Driver license office at the Tax Collector. Open weekdays.", exits: toTown(13, 12),
+      objs: [
+        { id: "counter", x: 3, y: 1, w: 8, h: 1, em: "📝", label: "Exam counter", color: "#d4e2ff", acts: ["exam"] },
+        { id: "chairs1", x: 2, y: 5, w: 3, h: 1, em: "💺", deco: true, color: "#c9d6e3" }, { id: "chairs2", x: 9, y: 5, w: 3, h: 1, em: "💺", deco: true, color: "#c9d6e3" },
+      ] },
+    con: { name: "Convention Hall", em: "🎪", w: 14, h: 10, walls: true, floor: "#eee8ff", floor2: "#e5ddfb", wall: "#6a55bd",
+      hint: "Willow Bay Comic Con — Saturdays 10 to 5.", exits: toTown(16, 12),
+      objs: [
+        { id: "yourtable", x: 5, y: 4, w: 4, h: 1, em: "📰", label: "Your table", color: "#ffe9b0", acts: ["comiccon"] },
+        { id: "booth1", x: 1, y: 1, w: 3, h: 1, em: "🦸", deco: true, color: "#ffd0e3" }, { id: "booth2", x: 10, y: 1, w: 3, h: 1, em: "🎲", deco: true, color: "#d4eaff" },
+        { id: "booth3", x: 1, y: 6, w: 2, h: 1, em: "🧸", deco: true, color: "#d6f5dd" },
+        { id: "fan1", npc: "fan1", x: 7, y: 6, deco: true }, { id: "fan2", npc: "fan2", x: 11, y: 5, deco: true },
+      ] },
+  };
+  // room upgrades bought from the shop show up in her room
+  const HOME_DECOR = [
+    { id: "d-type", item: "typewriter", x: 3, y: 1, em: "⌨️", label: "Typewriter", color: "#ffe9b0", acts: ["journal", "script"] },
+    { id: "d-easel", item: "easel", x: 7, y: 1, em: "🖼️", label: "Art easel", color: "#ffe9b0", acts: ["sketch", "pages"] },
+    { id: "d-longbox", item: "longbox", x: 10, y: 1, em: "📦", label: "Comic longbox", color: "#e9dcff", acts: ["comics"] },
+    { id: "d-beanbag", item: "beanbag", x: 10, y: 4, em: "🛋️", label: "Beanbag", color: "#ffc4d6", acts: ["comics"] },
+    { id: "d-lights", item: "lights", x: 5, y: 0, em: "✨", deco: true, walk: true }, { id: "d-lights2", item: "lights", x: 9, y: 0, em: "✨", deco: true, walk: true },
+  ];
+
+  let P = null; // the walking player (runtime only; tile position is saved in S.pos)
+  let heldDir = null;
+  function syncPlayer(force) {
+    if (!S) return;
+    if (!S.pos || !ROOMS[S.pos.room]) S.pos = { room: "home", x: 3, y: 2 };
+    if (force || !P || P.S !== S || P.room !== S.pos.room) {
+      P = { S, room: S.pos.room, x: S.pos.x, y: S.pos.y, rx: S.pos.x, ry: S.pos.y, path: [], dir: 1, t: 0, target: null, focus: null };
+    }
+  }
+  function objsOf(room) {
+    const list = ROOMS[room].objs.slice();
+    if (room === "home") for (const d of HOME_DECOR) if (owns(d.item)) list.push(d);
+    return list;
+  }
+  const inObj = (o, x, y) => x >= o.x && x < o.x + (o.w || 1) && y >= o.y && y < o.y + (o.h || 1);
+  function objAt(room, x, y) { return objsOf(room).find((o) => inObj(o, x, y)); }
+  function exitAt(room, x, y) { return (ROOMS[room].exits || []).find((e) => e.x === x && e.y === y); }
+  function blocked(room, x, y) {
+    const R = ROOMS[room];
+    if (x < 0 || y < 0 || x >= R.w || y >= R.h) return true;
+    if (exitAt(room, x, y)) return false;
+    if (R.walls && (x === 0 || y === 0 || x === R.w - 1 || y === R.h - 1)) return true;
+    const o = objAt(room, x, y);
+    return !!(o && !o.walk);
+  }
+  function findPath(room, sx, sy, goals) {
+    const key = (x, y) => x + "," + y, start = key(sx, sy);
+    const prev = new Map([[start, null]]); const q = [[sx, sy]];
+    while (q.length) {
+      const [x, y] = q.shift(); const k0 = key(x, y);
+      if (goals.has(k0)) { const path = []; let k = k0; while (k !== start) { path.unshift(k.split(",").map(Number)); k = prev.get(k); } return path; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, k = key(nx, ny);
+        if (prev.has(k) || blocked(room, nx, ny)) continue;
+        if (exitAt(room, nx, ny) && !goals.has(k)) continue; // only walk through a door on purpose
+        prev.set(k, k0); q.push([nx, ny]);
+      }
+    }
+    return null;
+  }
+  function nearObjs() {
+    if (!P) return [];
+    return objsOf(P.room).filter((o) => o.acts && !o.deco && P.x >= o.x - 1 && P.x <= o.x + (o.w || 1) && P.y >= o.y - 1 && P.y <= o.y + (o.h || 1));
+  }
+  function currentObj() { const n = nearObjs(); return n.length ? (n.includes(P.focus) ? P.focus : n[0]) : null; }
+
+  function tapTile(tx, ty) {
+    if (!P) return;
+    const o = objAt(P.room, tx, ty);
+    const goals = new Set();
+    if (o && o.acts && !o.deco) {
+      for (let x = o.x - 1; x <= o.x + (o.w || 1); x++) for (let y = o.y - 1; y <= o.y + (o.h || 1); y++)
+        if (!blocked(P.room, x, y) && !exitAt(P.room, x, y)) goals.add(x + "," + y);
+      P.target = o;
+    } else if (o && o.building) {
+      const ex = (ROOMS[P.room].exits || []).find((e) => e.to === o.building);
+      if (ex) goals.add(ex.x + "," + ex.y);
+      P.target = null;
+    } else {
+      if (blocked(P.room, tx, ty)) return;
+      goals.add(tx + "," + ty); P.target = null;
+    }
+    const path = findPath(P.room, P.x, P.y, goals);
+    if (!path) return;
+    heldDir = null;
+    P.path = path; P.dest = path.length ? path[path.length - 1] : null;
+    if (!path.length && P.target) { P.focus = P.target; P.target = null; renderPanel(); }
+  }
+
+  function tick(dt) {
+    if (!P) return;
+    const dx = P.x - P.rx, dy = P.y - P.ry, dist = Math.hypot(dx, dy);
+    if (dist > 0.001) {
+      const m = Math.min(dist, 5.5 * dt);
+      P.rx += (dx / dist) * m; P.ry += (dy / dist) * m; P.t += dt;
+      if (Math.hypot(P.x - P.rx, P.y - P.ry) < 0.001) { P.rx = P.x; P.ry = P.y; arrived(); }
+      return;
+    }
+    let next = P.path.length ? P.path[0] : null;
+    if (!next && heldDir) {
+      const nx = P.x + heldDir[0], ny = P.y + heldDir[1];
+      if (heldDir[0]) P.dir = heldDir[0];
+      if (!blocked(P.room, nx, ny)) next = [nx, ny];
+    }
+    if (!next) return;
+    const ex = exitAt(P.room, next[0], next[1]);
+    if (ex && ex.to !== "town") {
+      const open = locOpen(ex.to);
+      if (open !== true) { toast("🔒 " + open, "bad"); P.path = []; heldDir = null; P.dest = null; return; }
+    }
+    if (P.path.length) P.path.shift();
+    if (next[0] !== P.x) P.dir = next[0] > P.x ? 1 : -1;
+    P.x = next[0]; P.y = next[1];
+  }
+  let lastPanelKey = "";
+  function arrived() {
+    S.pos = { room: P.room, x: P.x, y: P.y };
+    const ex = exitAt(P.room, P.x, P.y);
+    if (ex) { useExit(ex); return; }
+    if (!P.path.length) { P.dest = null; if (P.target) { P.focus = P.target; P.target = null; } }
+    const o = currentObj(), k = P.room + ":" + (o ? o.id : "");
+    if (k !== lastPanelKey) renderPanel();
+  }
+  function useExit(ex) {
+    if (ex.to !== "town") { advance(15); S.loc = ex.to; }
+    S.pos = { room: ex.to, x: ex.at[0], y: ex.at[1] };
+    heldDir = null; syncPlayer(true);
+    saveLocal(); render();
+  }
+
+  // ---- drawing
+  const spriteCache = new Map();
+  function sprite(look, opts) {
+    const key = JSON.stringify([look.skin, look.hair, look.hairStyle, look.outfit, look.outfitColor, opts && opts.mood != null && opts.mood < 35]);
+    let im = spriteCache.get(key);
+    if (!im) {
+      im = new Image();
+      im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(avatarSVG(look, opts || {}).replace("<svg ", '<svg width="120" height="150" '));
+      spriteCache.set(key, im);
+    }
+    return im;
+  }
+  function rr(ctx, x, y, w, h, r) {
+    ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+  }
+  function emoji(ctx, em, cx, cy, size) {
+    ctx.font = `${size}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`;
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(em, cx, cy);
+  }
+  function camera(R, VW, VH) {
+    return [clamp(P.rx - (VW - 1) / 2, 0, R.w - VW), clamp(P.ry - (VH - 1) / 2, 0, R.h - VH)];
+  }
+  function drawWorld() {
+    const cv = document.getElementById("world");
+    if (!cv || !P) return;
+    const R = ROOMS[P.room], ctx = cv.getContext("2d"), T = TILE;
+    const VW = +cv.dataset.vw, VH = +cv.dataset.vh;
+    const [camX, camY] = camera(R, VW, VH);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = R.wall || R.floor; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.setTransform(DPR, 0, 0, DPR, -camX * T * DPR, -camY * T * DPR);
+    const pathSet = new Set((R.paths || []).map(([x, y]) => x + "," + y));
+    // floor
+    for (let y = 0; y < R.h; y++) for (let x = 0; x < R.w; x++) {
+      const wall = R.walls && (x === 0 || y === 0 || x === R.w - 1 || y === R.h - 1) && !exitAt(P.room, x, y);
+      if (wall) { ctx.fillStyle = R.wall; ctx.fillRect(x * T, y * T, T, T); if (y === 0) { ctx.fillStyle = "rgba(255,255,255,.14)"; ctx.fillRect(x * T, y * T + T * 0.7, T, T * 0.3); } continue; }
+      ctx.fillStyle = pathSet.has(x + "," + y) ? R.path : (x + y) % 2 ? R.floor2 : R.floor;
+      ctx.fillRect(x * T, y * T, T, T);
+    }
+    // doors / doormats
+    for (const ex of R.exits || []) {
+      if (R.outdoor && P.room === "town") { ctx.fillStyle = "#c98f5a"; rr(ctx, ex.x * T + 6, ex.y * T + 10, T - 12, T - 20, 6); ctx.fill(); }
+      else { ctx.fillStyle = "#8a5a33"; rr(ctx, ex.x * T + 4, ex.y * T + 2, T - 8, T - 4, 6); ctx.fill(); ctx.fillStyle = "#ffcf5a"; ctx.beginPath(); ctx.arc(ex.x * T + T - 14, ex.y * T + T / 2, 3, 0, 7); ctx.fill(); }
+    }
+    // destination marker
+    if (P.dest) { ctx.strokeStyle = "rgba(123,92,255,.6)"; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(P.dest[0] * T + T / 2, P.dest[1] * T + T * 0.75, T * 0.28, T * 0.12, 0, 0, 7); ctx.stroke(); }
+    const focus = currentObj();
+    const sprites = [];
+    for (const o of objsOf(P.room)) {
+      if (o.npc) { sprites.push({ y: o.y, look: NPC_LOOKS[o.npc], x: o.x, ry: o.y, dir: o.x > P.x ? -1 : 1, o }); continue; }
+      const w = (o.w || 1) * T, h = (o.h || 1) * T, x = o.x * T, y = o.y * T;
+      if (o.building) {
+        const closed = locOpen(o.building) !== true;
+        ctx.fillStyle = "rgba(0,0,0,.12)"; rr(ctx, x + 4, y + 10, w - 4, h - 6, 10); ctx.fill();
+        ctx.fillStyle = o.color; rr(ctx, x + 2, y + 6, w - 4, h - 8, 10); ctx.fill();
+        ctx.fillStyle = "rgba(0,0,0,.16)"; rr(ctx, x + 2, y + 6, w - 4, T * 0.55, 10); ctx.fill();
+        const ex = (R.exits || []).find((e) => e.to === o.building);
+        if (ex) { ctx.fillStyle = closed ? "#5a5270" : "#fff7e6"; rr(ctx, ex.x * T + 12, y + h - T * 0.7, T - 24, T * 0.7 - 2, 5); ctx.fill(); }
+        emoji(ctx, o.em, x + w / 2, y + h * 0.42, T * 0.75);
+        ctx.font = `800 ${Math.round(T * 0.26)}px Nunito, system-ui, sans-serif`; ctx.fillStyle = "#fff";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(o.label, x + w / 2, y + T * 0.36);
+        if (closed) { ctx.fillStyle = "rgba(42,33,64,.35)"; rr(ctx, x + 2, y + 6, w - 4, h - 8, 10); ctx.fill(); ctx.fillStyle = "#fff"; ctx.font = `800 ${Math.round(T * 0.24)}px Nunito, sans-serif`; ctx.fillText("CLOSED", x + w / 2, y + h * 0.75); }
+        continue;
+      }
+      if (o.color) {
+        ctx.fillStyle = "rgba(0,0,0,.10)"; rr(ctx, x + 4, y + 7, w - 6, h - 6, 10); ctx.fill();
+        ctx.fillStyle = o.color; rr(ctx, x + 3, y + 3, w - 6, h - 7, 10); ctx.fill();
+      }
+      emoji(ctx, o.em, x + w / 2, y + h / 2, Math.min(w, h) * (o.color ? 0.58 : 0.8));
+      if (o === focus) { ctx.strokeStyle = "#7b5cff"; ctx.lineWidth = 3; rr(ctx, x + 1, y + 1, w - 2, h - 3, 12); ctx.stroke(); }
+    }
+    const bob = Math.hypot(P.x - P.rx, P.y - P.ry) > 0.01 ? Math.abs(Math.sin(P.t * 14)) * 3 : 0;
+    sprites.push({ y: P.ry, look: S.player, x: P.rx, ry: P.ry, dir: P.dir, me: true, bob });
+    sprites.sort((a, b) => a.y - b.y);
+    for (const sp of sprites) {
+      const w = T * 1.2, h = w * 1.25, cx = sp.x * T + T / 2, feet = sp.ry * T + T * 0.92;
+      ctx.fillStyle = "rgba(0,0,0,.16)"; ctx.beginPath(); ctx.ellipse(cx, feet, T * 0.3, T * 0.1, 0, 0, 7); ctx.fill();
+      const im = sprite(sp.look, sp.me ? { mood: mood() } : {});
+      if (im.complete && im.naturalWidth) {
+        ctx.save(); ctx.translate(cx, 0); if (sp.dir < 0) ctx.scale(-1, 1);
+        ctx.drawImage(im, -w / 2, feet - h + 4 - (sp.bob || 0), w, h); ctx.restore();
+      }
+      if (sp.o && sp.o === focus) {
+        ctx.font = `800 ${Math.round(T * 0.26)}px Nunito, sans-serif`; const tw = ctx.measureText(sp.o.label).width + 14;
+        ctx.fillStyle = "#7b5cff"; rr(ctx, cx - tw / 2, feet - h - 16, tw, 22, 11); ctx.fill();
+        ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText(sp.o.label, cx, feet - h - 5);
+      }
+    }
+    // evening light
+    const m = S.minute;
+    const night = m >= H(19) || m < H(6, 30), dusk = m >= H(17, 30) && m < H(19);
+    if (night || dusk) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = night ? (R.outdoor ? "rgba(25,22,80,.38)" : "rgba(25,22,80,.12)") : (R.outdoor ? "rgba(255,120,60,.12)" : "rgba(0,0,0,0)");
+      ctx.fillRect(0, 0, cv.width, cv.height);
+    }
+  }
+  function panelHTML() {
+    syncPlayer();
+    const o = currentObj(), R = ROOMS[P.room];
+    lastPanelKey = P.room + ":" + (o ? o.id : "");
+    if (!o) return `<div class="panel-hint">${esc(R.hint)}<br><span class="small muted">Tap anywhere to walk · arrow keys or WASD on a laptop</span></div>`;
+    const acts = o.acts.map((id) => A.find((a) => a.id === id)).filter(Boolean);
+    return `<div class="panel-title">${o.npc ? "💬" : o.em} ${esc(o.label)}</div><div class="actions">${acts.map(actionCard).join("")}</div>`;
+  }
+  function renderPanel() {
+    const el = document.getElementById("panel"); if (!el) return;
+    el.innerHTML = panelHTML();
+    el.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => doAction(b.dataset.act)));
+  }
+  function bindWorld() {
+    const cv = document.getElementById("world"); if (!cv) return;
+    cv.addEventListener("pointerdown", (e) => {
+      const r = cv.getBoundingClientRect(), R = ROOMS[P.room];
+      const VW = +cv.dataset.vw, VH = +cv.dataset.vh, [camX, camY] = camera(R, VW, VH);
+      tapTile(Math.floor(((e.clientX - r.left) / r.width) * VW + camX), Math.floor(((e.clientY - r.top) / r.height) * VH + camY));
+    });
+  }
+  const KEYS = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] };
+  window.addEventListener("keydown", (e) => {
+    if (!S || !P || ui.tab !== "life" || ui.editing || $("#modal-root").innerHTML) return;
+    if (/INPUT|TEXTAREA|SELECT/.test((document.activeElement || {}).tagName || "")) return;
+    const d = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+    if (d) { heldDir = d; P.path = []; P.target = null; P.dest = null; e.preventDefault(); }
+  });
+  window.addEventListener("keyup", (e) => { const d = KEYS[e.key.length === 1 ? e.key.toLowerCase() : e.key]; if (d && heldDir === d) heldDir = null; });
+  window.addEventListener("blur", () => { heldDir = null; });
+  let lastFrame = 0;
+  function loop(t) {
+    const dt = Math.min(0.05, Math.max(0, (t - lastFrame) / 1000)); lastFrame = t;
+    if (S && ui.tab === "life" && !ui.editing && document.getElementById("world")) { syncPlayer(); tick(dt); drawWorld(); }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
   // ---------------------------------------------------------------- avatar
   function hairBack(p) {
     const c = p.hair;
@@ -649,7 +1005,7 @@
       if (editing) { S.player = p; ui.editing = false; ui.draft = null; saveLocal(); render(); toast("Looking good! ✨"); return; }
       S = newState(p); ui.draft = null; ui.tab = "life"; ui.view = "home";
       log(`Turned 15! Welcome to ${TOWN}.`);
-      saveLocal(); render(); birthdayModal();
+      saveLocal(); render(); window.scrollTo({ top: 0 }); birthdayModal();
     });
     if (editing) $("#cas-cancel").addEventListener("click", () => { ui.editing = false; ui.draft = null; render(); });
     else {
@@ -684,7 +1040,7 @@
             <div class="avatar-stage">${avatarSVG(S.player, { mood: m })}</div>
             <div class="mood-line" style="color:${mi.color}">${mi.label}</div>
             <div class="traits">${S.player.traits.map((t) => `<span class="trait">${TRAITS.find((x) => x.id === t).label}</span>`).join("")}</div>
-            <p class="small muted" style="margin:8px 0 0">📍 ${LOCS.find((l) => l.id === S.loc).name}</p>
+            <p class="small muted" style="margin:8px 0 0">📍 ${esc((ROOMS[(S.pos || {}).room] || ROOMS.home).name)}</p>
           </div>
           <div class="card"><div class="needs">${NEEDS.map((n) => {
             const v = Math.round(S.needs[n.id]);
@@ -697,28 +1053,23 @@
     bindMain();
   }
 
+  function actionCard(a) {
+    const st = actionState(a); const mins = st === true ? actionMins(a) : 0;
+    const meta = a.custom ? (a.id === "exam" ? "1 hr · 20 questions" : "") : mins >= 60 ? `${+(mins / 60).toFixed(1)} hr` : `${mins} min`;
+    return `<button class="action" data-act="${a.id}" ${st === true ? "" : "disabled"}>
+      <span class="em">${a.em}</span><span class="t">${esc(a.t)}</span>
+      ${st === true ? `<span class="meta">${meta}</span>` : `<span class="why">${esc(st)}</span>`}</button>`;
+  }
   function renderLife() {
-    const L = LOCS.find((l) => l.id === ui.view);
-    const open = locOpen(L.id);
-    const here = S.loc === L.id;
-    const acts = A.filter((a) => a.loc === L.id);
-    const ownedRow = L.id === "home" && S.items.length ? `<div class="owned">${S.items.map((id) => { const it = SHOP.find((x) => x.id === id); return `<span>${it.em} ${it.name}</span>`; }).join("")}</div>` : "";
+    syncPlayer();
+    const R = ROOMS[P.room];
+    const narrow = window.innerWidth < 560;
+    const VW = Math.min(R.w, narrow ? 10 : 14), VH = Math.min(R.h, 10);
     return `
-      <div class="locs">${LOCS.map((l) => `<button class="loc-chip ${ui.view === l.id ? "active" : ""}" data-view="${l.id}">${l.em} ${l.name}</button>`).join("")}</div>
-      <div class="card" style="margin-top:10px">
-        <div class="scene-banner" style="background:${L.grad}">
-          <h2>${L.name}</h2><p>${L.sub}</p>
-          <p style="font-size:13px">${here ? "📍 You're here" : open === true ? "🚶 15 min away" : "🔒 " + open}</p>
-          ${ownedRow}
-          <div class="big-emoji">${L.em}</div>
-        </div>
-        <div class="actions">${acts.map((a) => {
-          const st = actionState(a); const mins = st === true ? actionMins(a) : 0;
-          const meta = a.custom ? (a.id === "exam" ? "1 hr · 20 questions" : "") : mins >= 60 ? `${+(mins / 60).toFixed(1)} hr` : `${mins} min`;
-          return `<button class="action" data-act="${a.id}" ${st === true ? "" : "disabled"}>
-            <span class="em">${a.em}</span><span class="t">${esc(a.t)}</span>
-            ${st === true ? `<span class="meta">${meta}</span>` : `<span class="why">${esc(st)}</span>`}</button>`;
-        }).join("")}</div>
+      <div class="card world-card">
+        <div class="world-head"><b class="display">${R.em} ${esc(R.name)}</b><span class="small muted">${P.room === "town" ? "Walk to a doormat to go inside" : "Walk out the door to go back to town"}</span></div>
+        <canvas id="world" data-vw="${VW}" data-vh="${VH}" width="${VW * TILE * DPR}" height="${VH * TILE * DPR}" style="aspect-ratio:${VW}/${VH}"></canvas>
+        <div id="panel">${panelHTML()}</div>
       </div>
       <div class="card"><h3>Story so far</h3><ul class="log">${S.log.slice(0, 12).map((e) => `<li><b>D${e.d} ${fmtTime(e.t)}</b>${esc(e.msg)}</li>`).join("")}</ul></div>`;
   }
@@ -791,6 +1142,7 @@
     app.querySelectorAll("[data-tab]").forEach((b) => b.addEventListener("click", () => { ui.tab = b.dataset.tab; render(); window.scrollTo({ top: 0 }); }));
     app.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => { ui.view = b.dataset.view; render(); }));
     app.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => doAction(b.dataset.act)));
+    bindWorld();
     const on = (id, fn) => { const el = $("#" + id); if (el) el.addEventListener("click", fn); };
     on("edit-look", () => { ui.editing = true; ui.draft = { ...S.player, traits: S.player.traits.slice() }; render(); });
     on("cloud-on", () => openCloud("save"));

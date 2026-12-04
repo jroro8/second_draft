@@ -1,6 +1,8 @@
 # Plot Twist — a life sim made for Margaux
 
-A Sims-style life game set in the make-believe town of Willow Bay. Margaux starts on her 15th birthday and can:
+A Sims-style life game set in the make-believe town of Willow Bay. Margaux walks her character around a top-down 2D world: her bedroom, a town map, and each building as a room. She walks up to things (her desk, the bed, Theo at the comic shop, the stage) to see what she can do there. Tap to walk on a phone; arrow keys or WASD on a laptop.
+
+She starts on her 15th birthday and can:
 
 - 🎭 **Star of the Stage**: join Drama Club, audition for *Comet Girl: The Musical*, rehearse, and perform on Opening Night
 - 🦸 **Published Comic Artist**: fill a sketchbook, design an original superhero, write and draw Issue #1, print it, and sell it at Comic Con

@@ -210,3 +210,16 @@ input, select { font-family: inherit; }
 .shop-item .info b { display: block; }
 .stars { font-size: 36px; text-align: center; letter-spacing: 4px; }
 .main, .side { min-width: 0; }
+
+/* ---------- Walkable world ---------- */
+.world-card { padding: 12px; }
+.world-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; margin: 2px 4px 10px; }
+.world-head b { font-size: 18px; }
+#world { display: block; width: 100%; height: auto; border-radius: 14px; background: #2a2140; touch-action: manipulation; cursor: pointer; image-rendering: auto; }
+#panel { margin-top: 12px; min-height: 60px; }
+.panel-title { font-family: "Fredoka", sans-serif; font-size: 17px; margin: 0 4px 8px; }
+.panel-hint { text-align: center; font-weight: 700; padding: 12px; color: var(--ink); background: var(--accent-soft); border-radius: 12px; font-size: 14px; }
+@media (max-width: 859px) {
+  .layout .main { order: 1; }
+  .layout .side { order: 2; }
+}
