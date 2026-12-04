@@ -1,0 +1,8 @@
+{
+  "name": "margaux-sims",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Plot Twist — a life sim made for Margaux",
+  "type": "module",
+  "engines": { "node": ">=18" }
+}
